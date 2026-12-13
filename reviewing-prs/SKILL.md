@@ -32,7 +32,7 @@ CI green only covers the scenarios its tests cover. "Tests pass" is not evidence
    - **Then go outside the axes.** Sweep every hunk again and ask: what's wrong here that no axis covers (intent not fully delivered, perf on a hot path, privacy, wrong layer for the fix, new dependency, re-implemented existing helper)? Repeat until a sweep adds nothing. Anything you find goes in the report under **Outside axes**. If the same kind of finding turns up twice across reviews, propose a new axis for it.
 5. **Test**, if you're building: the scenarios from step 4, not just the happy path in the PR description.
 6. **Human eyes, when it applies.** If the PR claims visible behaviour (layout, rendering, UI, typing feel) or a blocking finding is only source-traced, give the user a ready-to-run build of the PR head (own `CARGO_TARGET_DIR` under `~/.cache`, never `/tmp`), exact repro steps and the expected vs suspected result. Ask them to look before you post. This checks claims; it doesn't replace step 4.
-7. **Second reviewer for risky PRs.** If the diff touches revisions/authorship, protection, caches or revision counters, untrusted-input parsing, or batches a per-call path: run a second independent review (fresh subagent, this skill, no sight of the first) and merge the findings. Single runs miss different P2s.
+7. **Second reviewer for risky PRs.** If the diff touches revisions/authorship, protection, caches or revision counters, untrusted-input parsing, deletes or moves user files, acts on running processes, or batches a per-call path: run a second independent review (fresh subagent, this skill, no sight of the first) and merge the findings. Its prompt must tell it to load this skill and answer every axis; a custom list of things to look at is not a substitute. Single runs miss different P2s.
 8. **Try to disprove each P1/P2.** For each one, list the facts it depends on (what a type is, what a callee does, who calls it, that a guard is *absent*). Settle each by citing a line or output; "absent" needs a repo-wide search, and say what you searched for. Then spawn one fresh subagent per P1/P2 (model per routing below, never a fork, never reused across claims) with only: the claim, `file:line`, the repo and pinned head sha. Not your scenario or reasoning. Brief: "Try to disprove this; find the guard, caller, test or spec that makes it wrong. Verdict: confirmed / refuted / can't tell, with citations." Refuted → drop or downgrade. Can't tell → mark it Plausible.
 9. **Re-check before posting.** Re-run `gh pr view <PR> --json headRefOid,baseRefOid`. If the head moved, or the merge-base changed, re-pin and review the new diff; don't post findings against stale code.
 10. **Give the verdict** using the severity rule and output contract.
@@ -57,8 +57,8 @@ Pass `model` on every review subagent — never let it inherit by default.
 | Replaced path | When N calls become one batched call, or a helper replaces a sequence: list what the old path recomputed per call (properties, styles, permissions, autoformat, events). Each one now computed once or skipped is a candidate finding. |
 | Security fix covers the root cause | A PR fixing a security finding: does it include a test that enumerates **every** site of the root cause (table, exhaustive match), so a new site fails CI? A test of only the reproduced case = P1. |
 | Hostile input and cost | Lengths, counts, repeats from files or commands: capped? Panic paths? Quadratic work on input still under the caps? |
-| Concurrency and ordering | Can two callers, threads, tasks or events reach the changed state at once, or in a different order than the code assumes? Check-then-act, lock held across an await or callback, event fired before state is consistent. |
-| Failure paths | For each new fallible call: what happens on error? Swallowed (`let _ =`, `.ok()`, empty catch), `unwrap` reachable from input, half-applied change left behind, retry that repeats a side effect? |
+| Concurrency and ordering | Can two callers, threads, tasks or events reach the changed state at once, or in a different order than the code assumes? Check-then-act, lock held across an await or callback, event fired before state is consistent. Include actors we don't control: the user launching the app, other processes, antivirus, a second copy of our app. For every check before a destructive or multi-step action: what if the answer changes right after the check, or halfway through, and what state is left? A later check only narrows the window; name what closes it. |
+| Failure paths | For each new fallible call: what happens on error? Swallowed (`let _ =`, `.ok()`, empty catch), `unwrap` reachable from input, half-applied change left behind, retry that repeats a side effect? If the undo or put-back itself fails, what is the user told, and is it true? |
 | Compatibility | Does a public API, CLI flag, config key, file format, wire/schema field or saved document change shape or meaning? Can an old file/client/build still read what the new code writes, and vice versa? |
 | Migrations and rollback | Does it change stored data or a schema? Run it on existing real data (nulls, duplicates, huge rows). Can it be rolled back, and does the old build survive the migrated data? |
 | Tests prove the change | Would each new test fail with the fix reverted? Does it assert the outcome, or just that nothing threw? Is the risky arm from the axes above tested at all? |
@@ -79,7 +79,7 @@ Verdict: Approve | Request changes | Comment (not an approval)
 Head: <sha> (base <sha>, merge-base <sha>) — CI at this head: <result, link, counts>
 Findings: [P1|P2|P3] file:line — reproduced | source-traced — Confirmed | Plausible (<fact you couldn't reach>) — scenario (inputs → wrong result) — suggested fix
 Verification: N P1/P2 sent to fresh verifiers — N confirmed, N refuted/dropped, N can't tell
-Axes: one line each — the scenario found, or why it can't happen
+Axes: one line for every axis in the table, by name — the scenario found, why it can't happen, or "n/a" with the reason. A missing axis means the verdict can't be Approve
 Outside axes: findings from the final sweep, or "sweep added nothing"
 Read: files/functions read in full
 Not checked: what you didn't read or run; no local execution unless you did it
@@ -101,6 +101,7 @@ A finding without a scenario is a question, not a finding. Plausible is only for
 - Posting a P1/P2 no fresh verifier has tried to disprove
 - Posting without re-checking the head sha
 - Counting green CI on a PR that changed CI or tests, before reviewing those changes
+- Writing "undo paths hold up" or "concurrency is safe" without naming the interleavings tried
 
 ## Learning from misses
 When a bug ships through a PR this skill Approved, find which axis should have caught it. If one should have, sharpen its question. If none would have, add an axis or a red flag. Note the PR number in the commit that changes this skill.
